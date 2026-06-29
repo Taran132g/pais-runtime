@@ -203,9 +203,13 @@ def _scout_jobs(fields: dict, persona: str) -> list[dict]:
         f"{_settings_block(persona, fields)}"
         f"Prefer official career-page / Greenhouse / Workday postings with a DIRECT "
         f"application URL, and use WebFetch to verify each is real and currently open. "
-        f"Rank by fit.\n\n"
+        f"For EACH role, score how well it fits THIS candidate's profile, target roles, "
+        f"and skills as match_score 0-100 (100 = ideal fit). Be honest and differentiate "
+        f"— don't make everything 90; weak-but-worth-it roles can be 50-65. Rank by "
+        f"match_score, best first.\n\n"
         f'Output ONLY a JSON array (no prose, no code fences): '
-        f'[{{"company":"","role":"","location":"","url":"<verified URL>","why":"<one short reason it fits>"}}]'
+        f'[{{"company":"","role":"","location":"","url":"<verified URL>",'
+        f'"match_score":<integer 0-100>,"why":"<one short reason it fits>"}}]'
     )
     raw = _claude(prompt, tools="WebSearch,WebFetch", timeout=700)
     raw = re.sub(r"```(?:json)?|```", "", raw)
