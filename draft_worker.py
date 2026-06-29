@@ -44,6 +44,23 @@ def main() -> None:
     res = agents._draft_for_business(business, vertical, secrets)
 
     if res.get("ok"):
+        # Remember this business so the Control Room hides its ✉ Draft button.
+        try:
+            import time
+            d = Path.home() / ".pais"; d.mkdir(exist_ok=True)
+            f = d / "sales_drafted.json"
+            data = {}
+            if f.exists():
+                try:
+                    data = json.loads(f.read_text())
+                except Exception:
+                    data = {}
+            data[business.strip().lower()] = {"business": business,
+                                              "email": res.get("email", ""),
+                                              "ts": int(time.time() * 1000)}
+            f.write_text(json.dumps(data))
+        except Exception as e:
+            print(f"drafted-mark failed: {e}", file=sys.stderr)
         to = res.get("email") or "no address found — add a recipient before sending"
         msg = (f"✉️ Outreach draft saved for {business} → To: {to}\n\n"
                "Review it in Gmail → Drafts and hit send when you're ready. "
