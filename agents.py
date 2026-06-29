@@ -255,7 +255,7 @@ def _spawn_fill(batch: list[dict], fields: dict) -> bool:
         payload = Path(tempfile.gettempdir()) / f"pais_fill_{os.getpid()}_{int(time.time())}.json"
         payload.write_text(json.dumps({
             "batch": batch,
-            "keep_open": int(os.environ.get("FILL_KEEP_OPEN", "1800")),
+            "keep_open": int(os.environ.get("FILL_KEEP_OPEN", "600")),
         }))
         worker = Path(__file__).resolve().parent / "fill_worker.py"
         log = open(Path(tempfile.gettempdir()) / "pais_fill_worker.log", "a")
