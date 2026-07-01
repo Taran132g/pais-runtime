@@ -196,10 +196,27 @@ def _scout_jobs(fields: dict, persona: str) -> list[dict]:
     roles = fields.get("target_roles") or "software engineering and data internships"
     locs = fields.get("locations") or "United States (remote welcome)"
     today = datetime.now().strftime("%Y-%m-%d")
+
+    # Novelty gate: the scout kept re-finding the SAME handful of companies, which
+    # then dedup out at append time ("ran but added 0 / didn't work"). Feed it the
+    # companies already in the pipeline so it actively looks for DIFFERENT ones.
+    avoid = ""
+    try:
+        _agentic_path()
+        from tools import job_sheet  # type: ignore
+        seen = sorted({(r.get("company") or "").strip()
+                       for r in job_sheet.rows() if (r.get("company") or "").strip()})
+        if seen:
+            avoid = ("\nDo NOT return roles at any of these companies — they are "
+                     "already in the pipeline; find DIFFERENT companies:\n  "
+                     + ", ".join(seen[:60]) + "\n")
+    except Exception:
+        avoid = ""
+
     prompt = (
-        f"You are a job scout. Today is {today}. Use WebSearch to find 4 RECENTLY-"
+        f"You are a job scout. Today is {today}. Use WebSearch to find 6 RECENTLY-"
         f"posted (within ~30 days) internships or jobs matching:\n"
-        f"  Roles: {roles}\n  Locations: {locs}\n"
+        f"  Roles: {roles}\n  Locations: {locs}\n{avoid}"
         f"{_settings_block(persona, fields)}"
         f"Prefer official career-page / Greenhouse / Workday postings with a DIRECT "
         f"application URL. For EACH, use WebFetch to OPEN the URL and CONFIRM the role is "
@@ -225,7 +242,25 @@ def _scout_jobs(fields: dict, persona: str) -> list[dict]:
             jobs = json.loads(m.group(0))
         except Exception:
             jobs = []
-    return [j for j in jobs if isinstance(j, dict) and str(j.get("url", "")).startswith("http")][:4]
+    cands = [j for j in jobs
+             if isinstance(j, dict) and str(j.get("url", "")).startswith("http")][:6]
+
+    # Deterministic HTTP gate. The LLM's WebFetch "I verified it's open" is
+    # unreliable — it hands back plausible-but-dead URLs (right domain, wrong/
+    # expired req ID, e.g. a PwC 404) that then surface on Telegram as "could not
+    # fill / site not found." Actually GET each URL and drop dead/closed postings
+    # before they hit the pipeline + fill queue. Fail-open on our own net errors.
+    try:
+        _agentic_path()
+        from tools.url_verify import filter_open  # type: ignore
+        kept, dropped = filter_open(cands)
+        for j in dropped:
+            print(f"[scout] dropped dead/closed URL: {j.get('company','?')} — "
+                  f"{j.get('url','')}", flush=True)
+        return kept
+    except Exception as e:                          # verifier unimportable → don't block scouting
+        print(f"[scout] url verify skipped: {e}", flush=True)
+        return cands
 
 
 def _open_tabs(batch: list[dict]) -> list[str]:
