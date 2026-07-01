@@ -685,6 +685,22 @@ def _draft_one_business(business: str, vertical: str = "") -> dict:
         return {"ok": False, "business": business, "error": str(e)[:120]}
 
 
+def _spawn_scout(fields: dict, persona: str = "") -> dict:
+    """On-demand: spawn a DETACHED scout worker so the site's Run press returns
+    immediately instead of timing out on the ~6-7 min scout. The worker runs
+    run_jobs (scout → append to pipeline) and posts the result to the feed."""
+    try:
+        payload = Path(tempfile.gettempdir()) / f"pais_scout_{os.getpid()}_{int(time.time())}.json"
+        payload.write_text(json.dumps({"fields": fields or {}, "persona": persona or ""}))
+        worker = Path(__file__).resolve().parent / "scout_worker.py"
+        log = open(Path(tempfile.gettempdir()) / "pais_scout_worker.log", "a")
+        subprocess.Popen([sys.executable, str(worker), str(payload)],
+                         stdout=log, stderr=log, start_new_session=True)
+        return {"ok": True}
+    except Exception as e:
+        return {"ok": False, "error": str(e)[:120]}
+
+
 # The fixed local-business pitch + signature live in ~/agentic_os/outreach_pitch.py
 # — the single source of truth shared with piontrix_outreach.py so they never drift.
 # Imported lazily inside run_outreach() so a missing shared module degrades only
