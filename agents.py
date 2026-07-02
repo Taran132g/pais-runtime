@@ -218,12 +218,12 @@ def _scout_jobs(fields: dict, persona: str) -> list[dict]:
         f"posted (within ~30 days) internships or jobs matching:\n"
         f"  Roles: {roles}\n  Locations: {locs}\n{avoid}"
         f"{_settings_block(persona, fields)}"
-        f"Prefer official career-page / Greenhouse / Workday postings with a DIRECT "
-        f"application URL. For EACH, use WebFetch to OPEN the URL and CONFIRM the role is "
-        f"LIVE and still accepting applications — DISCARD any that 404, redirect to a "
-        f"generic careers/home page, say 'no longer accepting' or 'position closed', or "
-        f"hide the role behind a login. Only return ones you verified are open, and "
-        f"capture each posting's date when shown. "
+        f"Return each posting's DIRECT application URL — prefer Greenhouse / Lever / "
+        f"Ashby / Workday job pages over aggregators. You do NOT need to open every "
+        f"URL to verify it: a fast automated check confirms each is live afterward and "
+        f"drops any that 404 or are closed, so favour breadth and getting the exact "
+        f"application URL right over manually confirming each one. Capture each "
+        f"posting's date when shown. "
         f"For EACH role, score how well it fits THIS candidate's profile, target roles, "
         f"and skills as match_score 0-100 (100 = ideal fit). Be honest and differentiate "
         f"— don't make everything 90; weak-but-worth-it roles can be 50-65. Rank by "
@@ -233,7 +233,7 @@ def _scout_jobs(fields: dict, persona: str) -> list[dict]:
         f'"posted":"<posting date YYYY-MM-DD or as shown; \\"\\" if unknown>",'
         f'"match_score":<integer 0-100>,"why":"<one short reason it fits>"}}]'
     )
-    raw = _claude(prompt, tools="WebSearch,WebFetch", timeout=700)
+    raw = _claude(prompt, tools="WebSearch,WebFetch", timeout=900)
     raw = re.sub(r"```(?:json)?|```", "", raw)
     m = re.search(r"\[.*\]", raw, re.S)
     jobs = []
