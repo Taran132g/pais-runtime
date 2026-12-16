@@ -513,8 +513,12 @@ def cmd_schedule():
     if not order:
         print("Your morning routine is empty — stack workflows at /app first.")
         return
-    if not cron_to_calendar(rt.get("cron", "30 7 * * *")):
-        print(f"Unsupported schedule '{rt.get('cron')}'.")
+    # NOTE: an EMPTY backend cron is a deliberate off-switch (2026-06-29 — Taran
+    # blanked routine.cron so `schedule` refuses to reinstall the costly morning
+    # routine). Do NOT default it here; set a cron backend-side first to re-enable.
+    cron = rt.get("cron", "")
+    if not cron_to_calendar(cron):
+        print(f"Unsupported schedule '{cron}'.")
         return
     _remove_jobs(LABEL_PREFIX)            # clear any legacy per-agent jobs
     LAUNCH_DIR.mkdir(parents=True, exist_ok=True)
@@ -537,7 +541,7 @@ def cmd_schedule():
     subprocess.run(["launchctl", "unload", str(plist_path)], capture_output=True)
     subprocess.run(["launchctl", "load", str(plist_path)], capture_output=True)
     print(f"✓ Installed PAIS runtime daemon — runs your routine at "
-          f"{rt.get('cron', '30 7 * * *')} (catches up after sleep).")
+          f"{cron} (catches up after sleep).")
     print(f"  order: {' → '.join(order)}")
 
 

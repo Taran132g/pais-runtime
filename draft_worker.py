@@ -9,9 +9,22 @@ result to the website feed. NEVER sends — it only saves a Gmail draft.
 Invoked as:  python draft_worker.py <payload.json>
 where payload.json = {"business": "<name>", "vertical": "<type>"}
 """
+import importlib.util
 import json
 import sys
 from pathlib import Path
+
+
+def _load_agents():
+    """Load pais-runtime/agents.py by explicit file path. A bare `import agents`
+    resolves to ~/agentic_os/agents/ (an empty PACKAGE that shadows it) → no
+    _draft_for_business. Loading by path is what scout_worker + the bridge do
+    for the same reason."""
+    path = Path(__file__).resolve().parent / "agents.py"
+    spec = importlib.util.spec_from_file_location("pais_runtime_agents", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
 
 
 def main() -> None:
@@ -30,7 +43,7 @@ def main() -> None:
         if p not in sys.path:
             sys.path.insert(0, p)
 
-    import agents
+    agents = _load_agents()
     from client import PaisClient
 
     client = None
@@ -41,7 +54,13 @@ def main() -> None:
         secrets = {}
         print(f"secrets load failed: {e}", file=sys.stderr)
 
-    res = agents._draft_for_business(business, vertical, secrets)
+    # Soft-fail everything: an unhandled raise here (e.g. _claude's "session
+    # limit" RuntimeError) used to kill the worker silently — the button said
+    # "running in background" and then nothing ever reached the feed or phone.
+    try:
+        res = agents._draft_for_business(business, vertical, secrets)
+    except Exception as e:
+        res = {"ok": False, "business": business, "error": str(e)[:200]}
 
     if res.get("ok"):
         # Remember this business so the Control Room hides its ✉ Draft button.
@@ -73,6 +92,11 @@ def main() -> None:
             client.post_message("sales", msg)
         except Exception as e:
             print(f"post_message failed: {e}", file=sys.stderr)
+    try:
+        from runtime import _telegram  # reuse the runtime's Telegram sender
+        _telegram(msg)
+    except Exception as e:
+        print(f"telegram failed: {e}", file=sys.stderr)
     print(msg)
 
 
