@@ -44,6 +44,10 @@ SECRET_NAMES = re.compile(
     r"\.keychain_pass|piontrix_leads\.json|application_profile\.md|JOB_APP_BRIEF\.md|"
     r"brainscan_creators\.json|linkedin_targets\.json|applications\.json|"
     r"job_queue\.json|scout_jobs\.json|id_rsa.*|.*\.p12|.*\.pfx)$", re.I)
+# Env TEMPLATE files (.env.example / .env.sample / .env.template / .env.dist) are
+# the standard, placeholder-only env docs meant to be committed. Waived from the
+# filename block — the full-diff content scan below still catches a real key.
+ENV_TEMPLATE = re.compile(r"(^|/)\.env\.(example|sample|template|dist)$", re.I)
 
 # ── model selection ───────────────────────────────────────────────────────────
 # Agents run on the user's Claude subscription via `claude -p`. The CLI default
@@ -217,6 +221,16 @@ def _scout_jobs(fields: dict, persona: str) -> list[dict]:
         f"You are a job scout. Today is {today}. Use WebSearch to find 6 RECENTLY-"
         f"posted (within ~30 days) internships or jobs matching:\n"
         f"  Roles: {roles}\n  Locations: {locs}\n{avoid}"
+        f"\nATTAINABILITY — optimize for REPLY RATE, not prestige. AVOID ultra-"
+        f"competitive employers (FAANG/MANGA, OpenAI/Anthropic-tier AI labs, quant "
+        f"firms like Jane Street/Citadel/Two Sigma, and other household-name tech "
+        f"with 1000+ applicants per intern seat). At least 5 of the 6 roles should "
+        f"be at: mid-size or lesser-known software companies, funded startups "
+        f"(seed-Series C), or non-tech industry companies hiring software/AI "
+        f"interns (insurance, banks, healthcare, logistics, manufacturing, defense, "
+        f"retail). Bonus for Pennsylvania / Philadelphia / Pittsburgh area employers "
+        f"and companies that recruit at Penn State. Fold attainability INTO "
+        f"match_score: a realistic shot at an interview outranks a dream company.\n"
         f"{_settings_block(persona, fields)}"
         f"Return each posting's DIRECT application URL — prefer Greenhouse / Lever / "
         f"Ashby / Workday job pages over aggregators. You do NOT need to open every "
@@ -321,6 +335,23 @@ def _to_apply_rows(js, fallback: list[dict] | None = None) -> list[dict]:
         except Exception:
             pass
     return fallback or []
+
+
+# Titles the batch fill is allowed to apply to. Taran only wants AI/ML engineering
+# roles applied to, so the fill screens the queue by title. Deliberately does NOT
+# include bare "data science" — that pulled in finance/forecasting internships
+# (Walleye, Ally) that aren't AI engineering. A role naming both (e.g. "AI
+# Engineering / Data Scientist") still matches on its AI term.
+AI_ROLE_RE = re.compile(
+    r"\b(a\.?i\.?|ml|mlops|machine[ -]learning|deep[ -]learning|artificial[ -]intelligence"
+    r"|nlp|natural[ -]language|computer[ -]vision|llm|generative|applied[ -]scientist)\b",
+    re.I)
+
+
+def _ai_roles_only(rows: list[dict]) -> list[dict]:
+    """Keep only AI/ML engineering roles. A row with no title is dropped rather than
+    guessed at — it stays in the pipeline for Taran to fill by hand."""
+    return [r for r in rows if AI_ROLE_RE.search(r.get("role") or "")]
 
 
 # ── jobs: the merged scout + apply agent ──────────────────────────────────────
@@ -449,8 +480,14 @@ def run_apply(secrets: dict, fields: dict, persona: str = "") -> str:
             fallback = [j for j in jobs if str(j.get("url", "")).startswith("http")]
         except Exception:
             fallback = []
-    batch = _to_apply_rows(js, fallback=fallback)[:int(os.environ.get("APPLY_FILL_LIMIT", "5"))]
+    queued = _to_apply_rows(js, fallback=fallback)
+    ai_queued = _ai_roles_only(queued)
+    batch = ai_queued[:int(os.environ.get("APPLY_FILL_LIMIT", "5"))]
     if not batch:
+        if queued:
+            return (f"Nothing to apply to — none of the {len(queued)} queued role(s) are AI/ML "
+                    "engineering. Run the Jobs agent to scout fresh AI roles, or fill a "
+                    "non-AI one by hand from your pipeline.")
         return ("Nothing queued to apply to — run the Jobs agent to scout fresh roles, "
                 "then I'll open and fill them on your screen.")
     if _spawn_fill(batch, fields):
@@ -913,7 +950,8 @@ def run_code(secrets: dict, fields: dict, persona: str = "") -> str:
         git("add", "-A")
         staged_names = git("diff", "--cached", "--name-only").stdout
         staged_diff = git("diff", "--cached").stdout
-        bad_name = next((f for f in staged_names.splitlines() if SECRET_NAMES.search(f)), None)
+        bad_name = next((f for f in staged_names.splitlines()
+                         if SECRET_NAMES.search(f) and not ENV_TEMPLATE.search(f)), None)
         if bad_name:
             git("reset", "-q")
             report.append(f"• {rp}: ⚠️ BLOCKED — a secret/PII file ({bad_name}) is staged; "
